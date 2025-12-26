@@ -1,0 +1,85 @@
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: hola
+      POSTGRES_PASSWORD: hola
+      POSTGRES_DB: hola
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hola"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  migration:
+    image: migrate/migrate:v4.17.1
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./migrations/migrate:/migrations
+    command: >
+      -path=/migrations
+      -database postgres://hola:hola@postgres:5432/hola?sslmode=disable
+      up
+
+  # migrate-auth:
+  #   image: migrate/migrate:v4.17.1
+  #   depends_on:
+  #     postgres:
+  #       condition: service_healthy
+  #     migrate-user:
+  #       condition: service_completed_successfully
+  #   volumes:
+  #     - ./migrations/auth:/migrations
+  #   command: >
+  #     -path=/migrations
+  #     -database postgres://hola:hola@postgres:5432/hola?sslmode=disable
+  #     up
+
+  user-service:
+    build:
+      context: .
+      dockerfile: ./services/user-service/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migration:    
+        condition: service_completed_successfully
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: hola
+      DB_PASSWORD: hola
+      DB_NAME: hola
+      PORT: 8586
+    ports:
+      - "8586:8586"
+
+  auth-service:
+    build:
+      context: .
+      dockerfile: ./services/auth-service/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migration:
+        condition: service_completed_successfully
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: hola
+      DB_PASSWORD: hola
+      DB_NAME: hola
+      USER_SERVICE_URL: http://user-service:8586
+      PORT: 8585
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY}
+    ports:
+      - "8585:8585"
+
+volumes:
+  pgdata:
